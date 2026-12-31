@@ -4,78 +4,40 @@
    data = {
      app, version,
      exercises: { id: { name, note, type? } },          type "check" = simple case à cocher
-     workouts:  [ { id, name, items: [ { ex, sets, reps, info } ] } ],
-     sessions:  [ { id, w, date, c, entries: { idExercice: séries | true } } ]
+     workouts:  [ { id, name, color, gone?, items: [ { ex, sets, reps, info } ] } ],
+                                                          gone = supprimée, gardée pour l'historique
+     sessions:  [ { id, w, date, c, entries: { idExercice: séries | true } } ],
+     weights:   [ { d: "2026-12-31", k: "69,5" } ],     pesées, une par jour au plus
+     theme
    }
    Une série est une liste de charges : [ {r:"8",k:"45"}, {r:"7",k:"36"} ] = 8x45 & 7x36
 */
 const KEY = 'carnet-muscu';
 const KEY_UI = 'carnet-muscu-ecran';
-const MAX_PER_TYPE = 10; // séances gardées pour chaque type
 const RESUME_MS =4 * 60 * 60 * 1000; // on rouvre la séance en cours pendant 4 h
 
-function firstData() {
-  const exercises = {};
-  const ex = (id, name, type) => { exercises[id] = type ? { name, note: '', type } : { name, note: '' }; };
-  ex('developpe-couche', 'Développé couché');
-  ex('developpe-incline', 'Développé incliné');
-  ex('ecarte-poulie', 'Écarté poulie basse');
-  ex('triceps-corde', 'Triceps corde vers le bas');
-  ex('triceps-tete', 'Triceps au-dessus de la tête');
-  ex('curl-incline', 'Curl incliné');
-  ex('curl-marteau', 'Curl marteau');
-  ex('tirage-vertical', 'Tirage vertical');
-  ex('tirage-horizontal', 'Tirage horizontal machine');
-  ex('rowing-barre', 'Rowing barre');
-  ex('face-pull', 'Face pull');
-  ex('extensions-lombaires', 'Extensions lombaires au banc');
-  ex('developpe-militaire', 'Développé militaire assis');
-  ex('elevations-laterales', 'Élévations latérales');
-  ex('leg-curl', 'Leg curl');
-  ex('leg-extension', 'Leg extension');
-  ex('fentes-bulgares', 'Fentes bulgares');
-  ex('presse', 'Presse à cuisses');
-  ex('mollets', 'Mollets');
-  ex('circuit-abdos', 'Circuit abdos', 'check');
+// Couleurs des séances dans le calendrier : les mêmes dans tous les thèmes.
+const COLORS = {
+  bleu: ['Bleu', '#2f6fe0', '#ffffff'],
+  rouge: ['Rouge', '#d13438', '#ffffff'],
+  jaune: ['Jaune', '#f5c722', '#1b1503'],
+  vert: ['Vert', '#24854a', '#ffffff'],
+  violet: ['Violet', '#8a4fc7', '#ffffff'],
+  orange: ['Orange', '#f08a24', '#1b1503'],
+  rose: ['Rose', '#f07fb4', '#1b1503'],
+  turquoise: ['Turquoise', '#2fc0bd', '#1b1503'],
+};
+const FIRST_COLORS = { pecs: 'bleu', dos: 'rouge', jambes: 'jaune' }; // séances d'avant les couleurs
+const THEMES = { sombre: 'Sombre', clair: 'Clair', rose: 'Rose', vert: 'Vert', bleu: 'Bleu' };
 
-  const it = (id, sets, reps, info = '') => ({ ex: id, sets, reps, info });
-  const workouts = [
-    { id: 'pecs', name: 'Pecs, bras', items: [
-      it('developpe-couche', 3, '6-10'), it('developpe-incline', 3, '8-12'),
-      it('ecarte-poulie', 3, '12-15'), it('triceps-corde', 3, '10-12'),
-      it('triceps-tete', 3, '10-15'), it('curl-incline', 4, '8-12'),
-      it('curl-marteau', 3, '10-12'),
-    ] },
-    { id: 'dos', name: 'Dos, épaules', items: [
-      it('tirage-vertical', 3, '8-12'), it('tirage-horizontal', 3, '8-12'),
-      it('rowing-barre', 2, '8-12'), it('face-pull', 2, '12-15'),
-      it('extensions-lombaires', 2, '12-15', 'poids du corps'),
-      it('developpe-militaire', 3, '6-10'),
-      it('elevations-laterales', 3, '12-15', 'la dernière en dégressive'),
-      it('leg-curl', 3, '12-15', 'le vendredi'), it('leg-extension', 3, '12-15', 'le vendredi'),
-    ] },
-    { id: 'jambes', name: 'Jambes, abdos', items: [
-      it('fentes-bulgares', 3, '8-12', 'par jambe'), it('presse', 3, '10-15'),
-      it('leg-curl', 3, '12-15'), it('leg-extension', 3, '12-15'),
-      it('mollets', 3, '15-20'), it('circuit-abdos', 1, ''),
-    ] },
-  ];
+const firstData = () => ({
+  app: 'carnet-muscu', version: 1, exercises: {}, workouts: [], sessions: [], weights: [], theme: 'sombre',
+});
 
-  const sets = (text) => text.split(', ').map((s) => s.split(' & ').map((l) => {
-    const [r, k] = l.split('x');
-    return { r, k };
-  }));
-  const old = (date, tirage, rowing) => ({
-    id: 's-' + date, w: 'dos', date, c: 0,
-    entries: { 'tirage-horizontal': sets(tirage), 'rowing-barre': sets(rowing) },
-  });
-  const sessions = [
-    old('2026-09-22', '10x45, 9x45, 9x45, 8x43 & 4x34', '11x50, 9x55, 9x50, 9x50'),
-    old('2026-10-01', '12x43, 8x45, 10x45, 7x45 & 4x36', '10x50, 8x55, 11x50, 11x50'),
-    old('2026-10-06', '10x45, 10x45, 9x45, 8x45 & 7x36', '10x50, 10x50, 10x50, 10x50'),
-  ];
-  return { app: 'carnet-muscu', version: 1, exercises, workouts, sessions };
-}
+const freeColor = (workouts) => {
+  const names = Object.keys(COLORS);
+  return names.find((c) => !workouts.some((w) => w.color === c)) || names[workouts.length % names.length];
+};
 
 // Vérifie des données venues d'un fichier et en rend une copie propre. Lance une erreur si invalide.
 function checkData(d) {
@@ -86,7 +48,7 @@ function checkData(d) {
   const unique = (list) => new Set(list).size === list.length;
 
   need(obj(d) && d.app === 'carnet-muscu' && d.version === 1);
-  need(obj(d.exercises) && Array.isArray(d.workouts) && d.workouts.length && Array.isArray(d.sessions));
+  need(obj(d.exercises) && Array.isArray(d.workouts) && Array.isArray(d.sessions));
 
   const exercises = {};
   for (const [key, e] of Object.entries(d.exercises)) {
@@ -104,8 +66,12 @@ function checkData(d) {
       return { ex: i.ex, sets: i.sets, reps: i.reps, info: i.info };
     });
     need(unique(items.map((i) => i.ex)));
-    return { id: w.id, name: w.name, items };
+    need(w.color === undefined || Object.hasOwn(COLORS, w.color));
+    const clean = { id: w.id, name: w.name, color: w.color || FIRST_COLORS[w.id], items };
+    if (w.gone === true) clean.gone = true;
+    return clean;
   });
+  for (const w of workouts) w.color = w.color || freeColor(workouts);
   need(unique(workouts.map((w) => w.id)));
 
   const sessions = d.sessions.map((s) => {
@@ -131,7 +97,16 @@ function checkData(d) {
     return { id: s.id, w: s.w, date: s.date, c: s.c, entries };
   });
   need(unique(sessions.map((s) => s.id)));
-  return { app: d.app, version: 1, exercises, workouts, sessions };
+
+  // Absents des anciennes sauvegardes
+  need(d.weights === undefined || Array.isArray(d.weights));
+  const weights = (d.weights || []).map((p) => {
+    need(obj(p) && realDate(p.d) && str(p.k) && finishKg(cleanKg(p.k)) === p.k && num(p.k) > 0);
+    return { d: p.d, k: p.k };
+  });
+  need(unique(weights.map((p) => p.d)));
+  const theme = str(d.theme) && Object.hasOwn(THEMES, d.theme) ? d.theme : 'sombre';
+  return { app: d.app, version: 1, exercises, workouts, sessions, weights, theme };
 }
 
 function realDate(x) {
@@ -216,6 +191,9 @@ function cleanKg(v) {
 // « 22, » devient « 22 » et « ,5 » devient « 0,5 »
 function finishKg(v) { return v.replace(/,$/, '').replace(/^,/, '0,'); }
 
+const num = (k) => Number(k.replace(',', '.')) || 0;
+const kgText = (n) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+
 const sameName = (a, b) => {
   const n = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   return n(a) === n(b);
@@ -231,22 +209,6 @@ const setFilled = (set) => set.some(loadFilled);
 const entryFilled = (e) => e === true || (Array.isArray(e) && e.some(setFilled));
 const sessionFilled = (s) => Object.values(s.entries).some(entryFilled);
 const byTime = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.c - b.c);
-
-// Une séance compte dès qu'elle a une série avec des reps, ou « fait » coché.
-const sessionCounts = (s) => Object.values(s.entries)
-  .some((e) => e === true || e.some((set) => set.some((l) => l.r)));
-
-// Garde les MAX_PER_TYPE séances les plus récentes de chaque type.
-// Avec « keep » : ne touche qu'au type de cette séance, et ne la supprime jamais.
-function keepLatest(sessions, keep) {
-  const gone = new Set();
-  for (const type of keep ? [keep.w] : new Set(sessions.map((s) => s.w))) {
-    const list = sessions.filter((s) => s.w === type).sort(byTime);
-    const extra = list.length - MAX_PER_TYPE;
-    if (extra > 0) list.filter((s) => s !== keep).slice(0, extra).forEach((s) => gone.add(s));
-  }
-  return sessions.filter((s) => !gone.has(s));
-}
 
 // Les n séances précédant s où l'exercice a été fait, la plus récente d'abord.
 // On cherche dans toutes les séances : l'historique d'un exercice est donc commun.
@@ -265,7 +227,6 @@ const loadText = (l) => (l.k ? `${l.r || '?'}x${l.k}` : l.r);
 
 /* ---------- Navigation (le bouton retour d'Android marche) ---------- */
 let current = null; // séance ouverte
-let currentCounted = false; // déjà comptée dans les 10 de son type
 let updateReady = false;
 
 function go(view) {
@@ -293,6 +254,10 @@ function render() {
   } else {
     localStorage.removeItem(KEY_UI);
     if (view.v === 'sauvegarde') showBackup();
+    else if (view.v === 'graphe' && data.exercises[view.ex]) showGraph(view.ex);
+    else if (view.v === 'poids') showWeight();
+    else if (view.v === 'calendrier') showCalendar(view);
+    else if (view.v === 'reglages') showSettings();
     else if (updateReady) { location.reload(); return; }
     else showHome();
   }
@@ -308,12 +273,17 @@ function rememberScreen() {
 
 /* ---------- Écran 1 : accueil ---------- */
 function showHome() {
+  const workouts = data.workouts.filter((w) => !w.gone);
   $app.replaceChildren(h('div', { className: 'accueil' },
     h('h1', {}, 'Carnet de muscu'),
-    data.workouts.map((w) => {
+    workouts.map((w) => {
       const last = lastSession(w.id);
       return h('div', { className: 'bloc' },
-        h('button', { className: 'seance', onclick: () => openToday(w.id) }, w.name),
+        h('div', { className: 'ligne' },
+          h('button', {
+            className: 'seance', style: `border-left-color:${COLORS[w.color][1]}`, onclick: () => openToday(w.id),
+          }, w.name),
+          h('button', { className: 'menu', 'aria-label': 'Modifier ' + w.name, onclick: () => editWorkout(w) }, '⋮')),
         last
           ? h('button', {
             className: 'lien derniere',
@@ -321,7 +291,133 @@ function showHome() {
           }, 'Dernière fois : ' + (last.date === today() ? 'aujourd’hui' : shortDate(last.date)))
           : h('p', { className: 'derniere' }, 'Pas encore faite'));
     }),
-    h('button', { className: 'lien bas', onclick: () => go({ v: 'sauvegarde' }) }, 'Sauvegarde')));
+    workouts.length
+      ? h('button', { className: 'nouvelle', onclick: addWorkout }, '+ Créer une séance')
+      : h('div', { className: 'bienvenue' },
+        h('p', {}, 'Crée une séance, par exemple « Push » ou « Jambes », puis ajoute tes exercices dedans.'),
+        h('button', { className: 'principal', onclick: addWorkout }, 'Créer ma première séance')),
+    h('nav', { className: 'bas' },
+      h('button', { onclick: () => go({ v: 'calendrier' }) }, 'Calendrier'),
+      h('button', { onclick: () => go({ v: 'poids' }) }, 'Mon poids'),
+      h('button', { onclick: () => go({ v: 'reglages' }) }, 'Réglages'),
+      h('button', { onclick: () => go({ v: 'sauvegarde' }) }, 'Sauvegarde'))));
+}
+
+// Choix d'une couleur ou d'un thème : [ [valeur, nom, couleur du rond], … ]
+function choices(name, list, value, onpick) {
+  return h('div', { className: 'choix', role: 'radiogroup' }, list.map(([v, label, color]) => h('label', {},
+    h('input', { type: 'radio', name, value: v, checked: v === value, onchange: () => onpick(v) }),
+    h('span', { className: 'rond', style: `background:${color}` }), label)));
+}
+
+function workoutFields(name, color) {
+  const f = {
+    color,
+    name: h('input', { type: 'text', value: name, autocomplete: 'off', maxLength: 40, placeholder: 'Push, Jambes…' }),
+    error: h('p', { className: 'erreur', role: 'alert' }),
+  };
+  f.nameLabel = h('label', {}, 'Nom', f.name);
+  f.colors = h('div', {}, h('p', { className: 'legende' }, 'Couleur dans le calendrier'),
+    choices('couleur', Object.entries(COLORS).map(([v, c]) => [v, c[0], c[1]]), color, (v) => { f.color = v; }));
+  f.read = (self) => {
+    const n = f.name.value.replace(/\s+/g, ' ').trim();
+    if (!n) { f.error.textContent = 'Donne un nom à la séance.'; return null; }
+    if (data.workouts.some((w) => w !== self && !w.gone && sameName(w.name, n))) {
+      f.error.textContent = 'Une autre séance porte déjà ce nom.';
+      return null;
+    }
+    return { name: n, color: f.color };
+  };
+  return f;
+}
+
+function addWorkout() {
+  const f = workoutFields('', freeColor(data.workouts.filter((w) => !w.gone)));
+  const d = openDialog(
+    h('h2', { tabIndex: -1, autofocus: true }, 'Nouvelle séance'),
+    h('form', {
+      onsubmit: (e) => {
+        e.preventDefault();
+        const v = f.read();
+        if (!v) return;
+        // Même nom qu'une séance supprimée : on la reprend, avec ses exercices et son historique.
+        let w = data.workouts.find((o) => o.gone && sameName(o.name, v.name));
+        if (w) {
+          delete w.gone;
+          Object.assign(w, v);
+          data.workouts.push(...data.workouts.splice(data.workouts.indexOf(w), 1));
+        } else {
+          w = { id: newId('w'), ...v, items: [] };
+          data.workouts.push(w);
+        }
+        save();
+        d.close();
+        openToday(w.id);
+      },
+    },
+    f.nameLabel, f.colors, f.error,
+    h('div', { className: 'actions' },
+      h('button', { type: 'button', onclick: () => d.close() }, 'Annuler'),
+      h('button', { type: 'submit', className: 'principal' }, 'Créer'))));
+}
+
+function editWorkout(w) {
+  const f = workoutFields(w.name, w.color);
+  const position = h('p');
+  const up = h('button', { onclick: () => move(-1) }, '↑ Monter');
+  const down = h('button', { onclick: () => move(1) }, '↓ Descendre');
+  const shown = () => data.workouts.filter((o) => !o.gone);
+
+  function showPosition() {
+    const i = shown().indexOf(w);
+    position.textContent = `Position ${i + 1} sur ${shown().length}`;
+    up.disabled = i === 0;
+    down.disabled = i === shown().length - 1;
+  }
+  function move(step) {
+    const list = shown();
+    const i = list.indexOf(w);
+    list.splice(i, 1);
+    list.splice(i + step, 0, w);
+    data.workouts = [...list, ...data.workouts.filter((o) => o.gone)];
+    save();
+    showPosition();
+    showHome();
+  }
+
+  const d = openDialog(
+    h('h2', { tabIndex: -1, autofocus: true }, 'Modifier la séance'),
+    h('form', {
+      onsubmit: (e) => {
+        e.preventDefault();
+        const v = f.read(w);
+        if (!v) return;
+        Object.assign(w, v);
+        save();
+        d.close();
+        showHome();
+      },
+    },
+    f.nameLabel, f.colors, f.error,
+    h('div', { className: 'actions' },
+      h('button', { type: 'button', onclick: () => d.close() }, 'Fermer'),
+      h('button', { type: 'submit', className: 'principal' }, 'Enregistrer'))),
+    h('div', { className: 'deplacer' }, position,
+      h('div', { className: 'deux' }, up, down),
+      h('button', {
+        className: 'danger',
+        onclick: async () => {
+          const used = data.sessions.some((s) => s.w === w.id);
+          if (!await ask(`Supprimer « ${w.name} » de l’accueil ?`
+            + (used ? '\nLes entraînements déjà faits restent dans le calendrier et les graphiques.' : ''), 'Supprimer', true)) return;
+          if (used) w.gone = true;
+          else data.workouts = data.workouts.filter((o) => o !== w);
+          save();
+          d.close();
+          showHome();
+        },
+      }, 'Supprimer la séance')));
+  showPosition();
 }
 
 const sessionOn = (wId, date) => data.sessions.find((s) => s.w === wId && s.date === date);
@@ -337,7 +433,6 @@ function showSession(view) {
     || sessionOn(view.w, today())
     || { id: view.id, w: view.w, date: today(), c: Date.now(), entries: {} };
   current = s;
-  currentCounted = sessionCounts(s);
   rememberScreen();
   drawSession();
 }
@@ -348,11 +443,6 @@ function commit() {
   const filled = sessionFilled(current);
   if (filled && i < 0) data.sessions.push(current);
   if (!filled && i >= 0) data.sessions.splice(i, 1);
-  // Seule une nouvelle séance fait de la place, et une seule fois : jamais une correction.
-  if (!currentCounted && sessionCounts(current)) {
-    currentCounted = true;
-    data.sessions = keepLatest(data.sessions, current);
-  }
   save();
   rememberScreen();
   const del = document.getElementById('supprimer');
@@ -374,6 +464,7 @@ function drawSession() {
       h('input', { type: 'date', value: s.date, max: today(), 'aria-label': 'Date de la séance', onchange: changeDate })),
     s.date !== today() && h('p', { className: 'ancienne' }, 'Tu modifies la séance du ' + shortDate(s.date) + '.') || '',
     ...[...w.items, ...extra].map(exerciseCard),
+    !w.items.length && !extra.length ? h('p', { className: 'vide centre' }, 'Ajoute ton premier exercice.') : '',
     h('div', { className: 'fin' },
       h('button', { onclick: addExercise }, '+ Ajouter un exercice'),
       h('button', { id: 'supprimer', className: 'danger', hidden: !sessionFilled(s), onclick: deleteSession }, 'Supprimer cette séance')));
@@ -429,6 +520,9 @@ function exerciseCard(item) {
   card.append(
     h('div', { className: 'titre' },
       h('div', {}, h('h2', {}, ex.name), target && h('p', { className: 'objectif' }, target)),
+      ex.type !== 'check' && h('button', {
+        className: 'menu', 'aria-label': 'Graphique de ' + ex.name, onclick: () => go({ v: 'graphe', ex: item.ex }),
+      }, chartIcon()),
       !item.removed && h('button', {
         className: 'menu', 'aria-label': 'Modifier ' + ex.name, onclick: () => editExercise(item),
       }, '⋮')),
@@ -711,6 +805,266 @@ function addExercise() {
       }, o.name)))));
 }
 
+/* ---------- Graphiques ---------- */
+function sv(tag, attrs, ...children) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  el.append(...children.flat());
+  return el;
+}
+
+const chartIcon = () => sv('svg', { viewBox: '0 0 24 24', width: 24, height: 24, 'aria-hidden': 'true' },
+  sv('path', {
+    d: 'M4 4v16h16M7 15l4-5 3 3 5-7', fill: 'none', stroke: 'currentColor',
+    'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+  }));
+
+const dayNumber = (date) => {
+  const [y, m, d] = date.split('-').map(Number);
+  return Date.UTC(y, m - 1, d) / 86400000;
+};
+
+// Une valeur par date pour un exercice. Seule la charge principale compte, jamais les dégressives.
+const METRICS = {
+  charge: ['Charge max', 'kg', ({ k }) => k],
+  force: ['Force estimée', 'kg', ({ r, k }) => (r === 1 ? k : k * (1 + r / 30))],
+  reps: ['Reps max', 'reps', ({ r }) => r],
+};
+function points(exId, metric) {
+  const best = new Map();
+  for (const s of data.sessions) {
+    const e = s.entries[exId];
+    if (!Array.isArray(e)) continue;
+    for (const [l] of e) {
+      const load = { r: Number(l.r), k: num(l.k) };
+      if (!load.r || (metric !== 'reps' && !load.k)) continue;
+      best.set(s.date, Math.max(best.get(s.date) || 0, METRICS[metric][2](load)));
+    }
+  }
+  return [...best].map(([d, v]) => ({ d, v })).sort((a, b) => (a.d < b.d ? -1 : 1));
+}
+
+let period = 'tout';
+function chartBlock(all, unit, few) {
+  const box = h('div', {});
+  const list = [['30', '1 mois'], ['91', '3 mois'], ['tout', 'Tout']];
+  function draw() {
+    const from = period === 'tout' ? -Infinity : dayNumber(today()) - Number(period);
+    const shown = all.filter((p) => dayNumber(p.d) >= from);
+    box.replaceChildren(
+      tabs(list, period, (v) => { period = v; draw(); }),
+      shown.length < 2
+        ? h('p', { className: 'vide centre' }, all.length < 2 ? few : 'Pas assez de données sur cette période.')
+        : lineChart(shown, unit));
+  }
+  draw();
+  return box;
+}
+
+const tabs = (list, value, onpick) => h('div', { className: 'onglets' }, list.map(([v, label]) => h('button', {
+  'aria-pressed': String(v === value), onclick: () => onpick(v),
+}, label)));
+
+function lineChart(pts, unit) {
+  const W = 340, H = 220, L = 40, R = 14, T = 14, B = 28;
+  const values = pts.map((p) => p.v);
+  const lo = Math.min(...values), hi = Math.max(...values);
+  // Graduations rondes : 4 lignes environ
+  const raw = Math.max(hi - lo, 1) / 3;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((n) => n * mag).find((n) => n >= raw);
+  const min = Math.max(0, Math.floor(lo / step) * step);
+  const max = Math.max(min + step, Math.ceil(hi / step) * step);
+  const first = dayNumber(pts[0].d), last = dayNumber(pts.at(-1).d);
+  const X = (p) => L + (dayNumber(p.d) - first) / (last - first) * (W - L - R);
+  const Y = (v) => H - B - (v - min) / (max - min) * (H - T - B);
+
+  const grid = [];
+  for (let v = min; v <= max + step / 2; v += step) {
+    grid.push(sv('line', { x1: L, x2: W - R, y1: Y(v), y2: Y(v), class: 'grille' }),
+      sv('text', { x: L - 7, y: Y(v) + 4, 'text-anchor': 'end' }, kgText(v)));
+  }
+  const small = pts.length > 30;
+  const dots = pts.map((p) => sv('circle', { cx: X(p), cy: Y(p.v), r: small ? 2.5 : 4.5 }));
+  const text = (p) => `${shortDate(p.d)} : ${kgText(p.v)} ${unit}`;
+  const value = h('p', { className: 'valeur', role: 'status' });
+  let chosen = -1;
+  const pick = (i) => {
+    if (dots[chosen]) { dots[chosen].classList.remove('choisi'); dots[chosen].setAttribute('r', small ? 2.5 : 4.5); }
+    chosen = i;
+    dots[i].classList.add('choisi');
+    dots[i].setAttribute('r', 7);
+    value.textContent = text(pts[i]);
+  };
+  const svg = sv('svg', {
+    viewBox: `0 0 ${W} ${H}`, class: 'courbe', role: 'img',
+    'aria-label': 'Courbe. ' + pts.map(text).join(', '),
+  },
+  grid,
+  sv('text', { x: L, y: H - 7 }, shortDate(pts[0].d)),
+  sv('text', { x: W - R, y: H - 7, 'text-anchor': 'end' }, shortDate(pts.at(-1).d)),
+  sv('polyline', { points: pts.map((p) => `${X(p)},${Y(p.v)}`).join(' ') }),
+  dots);
+  svg.addEventListener('click', (e) => {
+    const r = svg.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width * W;
+    let best = 0;
+    pts.forEach((p, i) => { if (Math.abs(X(p) - x) < Math.abs(X(pts[best]) - x)) best = i; });
+    pick(best);
+  });
+  pick(pts.length - 1);
+  const diff = Math.round((values.at(-1) - values[0]) * 10) / 10;
+  return h('div', {}, value, svg,
+    h('p', { className: 'ecart' }, diff
+      ? `${diff > 0 ? '+' : '−'}${kgText(Math.abs(diff))} ${unit} depuis le ${shortDate(pts[0].d)}`
+      : `Pareil que le ${shortDate(pts[0].d)}`));
+}
+
+const pageHead = (title) => h('header', { className: 'haut' },
+  h('button', { className: 'retour', 'aria-label': 'Retour', onclick: back }, '‹'),
+  h('h1', {}, title));
+
+let metric = 'charge';
+function showGraph(exId) {
+  // « Reps max » pour les exercices faits au moins une fois sans charge
+  const withKg = points(exId, 'charge').length;
+  const names = withKg ? ['charge', 'force'] : [];
+  if (!withKg || points(exId, 'reps').length > withKg) names.push('reps');
+  const m = names.includes(metric) ? metric : names[0];
+  $app.replaceChildren(
+    pageHead(data.exercises[exId].name),
+    h('div', { className: 'page' },
+      names.length > 1 && tabs(names.map((n) => [n, METRICS[n][0]]), m, (v) => { metric = v; showGraph(exId); }),
+      chartBlock(points(exId, m), METRICS[m][1], 'Pas encore assez de séances : il en faut au moins 2.'),
+      h('p', { className: 'vide' }, {
+        charge: 'La charge la plus lourde de chaque séance.',
+        force: 'Estimation de ce que tu pourrais soulever une seule fois, calculée avec tes kilos et tes reps. Elle monte aussi quand tu fais plus de reps avec la même charge.',
+        reps: 'Le plus grand nombre de reps de chaque séance.',
+      }[m])));
+}
+
+/* ---------- Mon poids ---------- */
+function showWeight() {
+  const list = data.weights.sort((a, b) => (a.d < b.d ? -1 : 1));
+  const date = h('input', { type: 'date', value: today(), max: today() });
+  const kg = h('input', {
+    type: 'text', inputMode: 'decimal', autocomplete: 'off', placeholder: list.length ? list.at(-1).k : '70',
+    oninput: (e) => { const v = cleanKg(e.target.value); if (v !== e.target.value) e.target.value = v; },
+  });
+  const error = h('p', { className: 'erreur', role: 'alert' });
+  $app.replaceChildren(
+    pageHead('Mon poids'),
+    h('div', { className: 'page' },
+      h('form', {
+        className: 'pesee',
+        onsubmit: (e) => {
+          e.preventDefault();
+          const k = finishKg(kg.value);
+          if (!realDate(date.value) || date.value > today()) { error.textContent = 'Choisis une date qui n’est pas dans le futur.'; return; }
+          if (num(k) < 20 || num(k) > 400) { error.textContent = 'Écris ton poids en kg, par exemple 69,5.'; return; }
+          data.weights = data.weights.filter((p) => p.d !== date.value);
+          data.weights.push({ d: date.value, k });
+          save();
+          showWeight();
+        },
+      },
+      h('div', { className: 'deux' }, h('label', {}, 'Date', date), h('label', {}, 'Poids (kg)', kg)),
+      error,
+      h('button', { type: 'submit', className: 'principal' }, 'Enregistrer')),
+      chartBlock(list.map((p) => ({ d: p.d, v: num(p.k) })), 'kg', 'La courbe s’affiche à partir de 2 pesées.'),
+      list.length > 0 && h('ul', { className: 'pesees' }, [...list].reverse().map((p) => h('li', {},
+        h('span', {}, shortDate(p.d)), h('strong', {}, p.k + ' kg'),
+        h('button', {
+          'aria-label': 'Corriger la pesée du ' + shortDate(p.d),
+          onclick: () => { date.value = p.d; kg.value = p.k; scrollTo(0, 0); kg.focus(); },
+        }, 'Corriger'),
+        h('button', {
+          className: 'suppr', 'aria-label': 'Supprimer la pesée du ' + shortDate(p.d),
+          onclick: async () => {
+            if (!await ask(`Supprimer la pesée du ${shortDate(p.d)} (${p.k} kg) ?`, 'Supprimer', true)) return;
+            data.weights = data.weights.filter((o) => o !== p);
+            save();
+            showWeight();
+          },
+        }, '✕'))))));
+}
+
+/* ---------- Calendrier ---------- */
+const MONTHS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
+
+function showCalendar(view) {
+  const month = view.m || today().slice(0, 7);
+  const [y, m] = month.split('-').map(Number);
+  const move = (step) => {
+    const t = new Date(y, m - 1 + step, 1);
+    const next = { ...history.state, m: `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}` };
+    history.replaceState(next, '');
+    showCalendar(next);
+  };
+  const sessions = data.sessions.filter((s) => s.date.startsWith(month)).sort(byTime);
+  const name = (s) => workout(s.w).name;
+  const open = (s) => go({ v: 'seance', w: s.w, id: s.id });
+  const blanks = (new Date(y, m - 1, 1).getDay() + 6) % 7; // lundi en premier
+
+  const cells = Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => {
+    const date = `${month}-${String(i + 1).padStart(2, '0')}`;
+    const done = sessions.filter((s) => s.date === date);
+    const now = date === today() ? ' ce-jour' : '';
+    if (!done.length) return h('span', { className: 'jour' + now }, String(i + 1));
+    const colors = done.map((s) => COLORS[workout(s.w).color]);
+    const part = 100 / colors.length;
+    const style = colors.length === 1
+      ? `background:${colors[0][1]};color:${colors[0][2]}`
+      : `background:linear-gradient(135deg,${colors.map((c, j) => `${c[1]} ${j * part}% ${(j + 1) * part}%`).join(',')})`;
+    return h('button', {
+      className: 'jour' + now, style, 'aria-label': `${i + 1} ${MONTHS[m - 1]} : ${done.map(name).join(', ')}`,
+      onclick: () => {
+        if (done.length === 1) { open(done[0]); return; }
+        const d = openDialog(h('h2', { tabIndex: -1, autofocus: true }, 'Séances du ' + shortDate(date)),
+          h('div', { className: 'connus' }, done.map((s) => h('button', { onclick: () => { d.close(); open(s); } }, name(s)))),
+          h('div', { className: 'actions' }, h('button', { onclick: () => d.close() }, 'Fermer')));
+      },
+    }, colors.length === 1 ? String(i + 1) : h('span', { className: 'pastille' }, String(i + 1)));
+  });
+
+  const legend = data.workouts.filter((w) => !w.gone || sessions.some((s) => s.w === w.id));
+  $app.replaceChildren(
+    pageHead('Calendrier'),
+    h('div', { className: 'page' },
+      h('div', { className: 'mois' },
+        h('button', { 'aria-label': 'Mois précédent', onclick: () => move(-1) }, '‹'),
+        h('h2', {}, `${MONTHS[m - 1]} ${y}`),
+        h('button', { 'aria-label': 'Mois suivant', disabled: month >= today().slice(0, 7), onclick: () => move(1) }, '›')),
+      h('div', { className: 'jours' },
+        ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((d) => h('span', { className: 'semaine', 'aria-hidden': 'true' }, d)),
+        Array.from({ length: blanks }, () => h('span')),
+        cells),
+      h('p', { className: 'ecart' }, sessions.length
+        ? `${sessions.length} séance${sessions.length > 1 ? 's' : ''} ce mois-ci` : 'Pas de séance ce mois-ci'),
+      h('ul', { className: 'legendes' }, legend.map((w) => h('li', {},
+        h('span', { className: 'rond', style: `background:${COLORS[w.color][1]}` }), w.name)))));
+}
+
+/* ---------- Réglages ---------- */
+function applyTheme() {
+  document.documentElement.dataset.theme = data.theme;
+  const color = getComputedStyle(document.documentElement).getPropertyValue('--fond').trim();
+  document.querySelector('meta[name="theme-color"]').content = color;
+}
+
+function showSettings() {
+  const colors = { sombre: '#14171b', clair: '#ffffff', rose: '#f58fbd', vert: '#5fbf80', bleu: '#6aa5ee' };
+  $app.replaceChildren(
+    pageHead('Réglages'),
+    h('div', { className: 'page' },
+      h('h2', {}, 'Couleur de l’appli'),
+      choices('theme', Object.entries(THEMES).map(([v, label]) => [v, label, colors[v]]), data.theme, (v) => {
+        data.theme = v;
+        save();
+        applyTheme();
+      })));
+}
+
 /* ---------- Écran 3 : sauvegarde ---------- */
 function showBackup() {
   const file = h('input', { type: 'file', hidden: true, onchange: importFile });
@@ -720,7 +1074,6 @@ function showBackup() {
       h('h1', {}, 'Sauvegarde')),
     h('div', { className: 'sauvegarde' },
       h('p', {}, 'Tes séances sont uniquement sur ce téléphone. Exporte-les de temps en temps et garde le fichier ailleurs.'),
-      h('p', {}, 'L’appli garde les 10 dernières séances de chaque type. Exporte pour garder les plus anciennes.'),
       h('button', { className: 'principal', onclick: exportFile }, 'Exporter'),
       h('p', {}, 'Importer remplace tout ce qui est dans l’appli par le contenu du fichier.'),
       h('button', { onclick: () => file.click() }, 'Importer'),
@@ -748,28 +1101,20 @@ async function importFile(e) {
     return;
   }
   const count = (n) => `${n} séance${n > 1 ? 's' : ''}`;
-  const tooMany = fresh.workouts
-    .map((w) => ({ name: w.name, n: fresh.sessions.filter((s) => s.w === w.id).length }))
-    .filter((w) => w.n > MAX_PER_TYPE);
-  const warning = tooMany.length
-    ? `\n\nAttention, le fichier contient plus de ${MAX_PER_TYPE} séances pour :\n`
-      + tooMany.map((w) => `- ${w.name} (${w.n})`).join('\n')
-      + `\nSeules les ${MAX_PER_TYPE} plus récentes seront gardées.`
-    : '';
   const ok = await ask(
-    `Remplacer toutes tes données ?\n\nDans l’appli : ${count(data.sessions.length)}\nDans le fichier : ${count(fresh.sessions.length)}${warning}`,
+    `Remplacer toutes tes données ?\n\nDans l’appli : ${count(data.sessions.length)}\nDans le fichier : ${count(fresh.sessions.length)}`,
     'Remplacer', true);
   if (!ok) return;
-  fresh.sessions = keepLatest(fresh.sessions);
   const before = data;
   data = fresh;
-  if (save()) toast('Sauvegarde importée.');
+  if (save()) { applyTheme(); toast('Sauvegarde importée.'); }
   else data = before;
 }
 
 /* ---------- Démarrage ---------- */
 history.scrollRestoration = 'manual';
 load();
+applyTheme();
 
 if (!history.state) {
   history.replaceState({ v: 'accueil', depth: 0 }, '');
@@ -787,7 +1132,7 @@ addEventListener('popstate', render);
 
 // Appli modifiée dans un autre onglet : on relit les données pour ne pas les écraser.
 addEventListener('storage', (e) => {
-  if (e.key === KEY && e.newValue !== null) { load(); render(); }
+  if (e.key === KEY && e.newValue !== null) { load(); applyTheme(); render(); }
 });
 
 let hiddenAt = 0;
