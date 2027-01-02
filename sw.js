@@ -50,6 +50,10 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const hit = await cache.match(request.mode === 'navigate' ? './' : request, { ignoreSearch: true });
-    return hit || fetch(request);
+    if (!hit) return fetch(request);
+    // Sans ceci, le navigateur garde l'ancien fichier en mémoire quand l'appli se recharge.
+    const headers = new Headers(hit.headers);
+    headers.set('Cache-Control', 'no-store');
+    return new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers });
   })());
 });

@@ -1256,5 +1256,8 @@ if ('serviceWorker' in navigator) {
     updateReady = true; // appliquée au prochain passage par l'accueil, jamais en pleine séance
     if (history.state.v === 'accueil') location.reload();
   });
-  navigator.serviceWorker.register('sw.js').then(checkForUpdate).catch(() => {});
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    checkForUpdate();
+    return reg.update(); // sw.js lui-même a pu changer
+  }).catch(() => {});
 }
