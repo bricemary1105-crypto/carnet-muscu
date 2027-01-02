@@ -209,6 +209,20 @@ button:disabled { opacity: .35; }
 
 .fin { display: grid; gap: 12px; margin-top: 16px; }
 
+/* Course à pied */
+.course label { display: block; color: var(--doux); font-size: 15px; }
+.course input {
+  display: block; width: 100%; height: 56px; margin-top: 4px; padding: 0 8px;
+  border: 1px solid var(--trait); border-radius: 10px; background: var(--case); color: var(--texte);
+  text-align: center; font-size: 22px; font-weight: 700; scroll-margin: 90px;
+}
+.course input::placeholder { color: var(--repere); font-weight: 400; font-style: italic; opacity: 1; }
+.course .temps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+.course .temps > * { min-width: 0; }
+.allure { margin: 18px 0 12px; text-align: center; color: var(--doux); }
+.allure strong { color: var(--accent); font-size: 30px; }
+form > .choix { margin-bottom: 12px; }
+
 /* Graphiques, poids, calendrier, réglages */
 .page { display: grid; gap: 14px; }
 .page > * { min-width: 0; }

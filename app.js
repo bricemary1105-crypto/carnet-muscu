@@ -4,9 +4,11 @@
    data = {
      app, version,
      exercises: { id: { name, note, type? } },          type "check" = simple case à cocher
-     workouts:  [ { id, name, color, gone?, items: [ { ex, sets, reps, info } ] } ],
+     workouts:  [ { id, name, color, type?, gone?, items: [ { ex, sets, reps, info } ] } ],
+                                                          type "run" = course à pied, sans exercices
                                                           gone = supprimée, gardée pour l'historique
-     sessions:  [ { id, w, date, c, entries: { idExercice: séries | true } } ],
+     sessions:  [ { id, w, date, c, entries: { idExercice: séries | true }, run? } ],
+                                                          run = { km: "8,5", h: "", m: "45", s: "30" }
      weights:   [ { d: "2026-12-31", k: "69,5" } ],     pesées, une par jour au plus
      theme
    }
@@ -68,6 +70,8 @@ function checkData(d) {
     need(unique(items.map((i) => i.ex)));
     need(w.color === undefined || Object.hasOwn(COLORS, w.color));
     const clean = { id: w.id, name: w.name, color: w.color || FIRST_COLORS[w.id], items };
+    need(w.type === undefined || w.type === 'run');
+    if (w.type) clean.type = w.type;
     if (w.gone === true) clean.gone = true;
     return clean;
   });
@@ -94,7 +98,14 @@ function checkData(d) {
         });
       }
     }
-    return { id: s.id, w: s.w, date: s.date, c: s.c, entries };
+    const clean = { id: s.id, w: s.w, date: s.date, c: s.c, entries };
+    if (workouts.find((w) => w.id === s.w).type === 'run') {
+      const r = s.run;
+      need(obj(r) && str(r.km) && cleanKg(r.km) === r.km);
+      need([r.h, r.m, r.s].every((x) => str(x) && cleanReps(x) === x));
+      clean.run = { km: r.km, h: r.h, m: r.m, s: r.s };
+    }
+    return clean;
   });
   need(unique(sessions.map((s) => s.id)));
 
@@ -207,7 +218,7 @@ const blank = () => ({ r: '', k: '' });
 const loadFilled = (l) => Boolean(l.r || l.k);
 const setFilled = (set) => set.some(loadFilled);
 const entryFilled = (e) => e === true || (Array.isArray(e) && e.some(setFilled));
-const sessionFilled = (s) => Object.values(s.entries).some(entryFilled);
+const sessionFilled = (s) => Object.values(s.entries).some(entryFilled) || runFilled(s.run);
 const byTime = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.c - b.c);
 
 // Les n séances précédant s où l'exercice a été fait, la plus récente d'abord.
@@ -224,6 +235,19 @@ function lastSession(wId) {
 }
 
 const loadText = (l) => (l.k ? `${l.r || '?'}x${l.k}` : l.r);
+
+/* ---------- Course à pied ---------- */
+const emptyRun = () => ({ km: '', h: '', m: '', s: '' });
+const runFilled = (r) => Boolean(r && (num(r.km) || runSeconds(r)));
+const runSeconds = (r) => Number(r.h) * 3600 + Number(r.m) * 60 + Number(r.s);
+// Secondes par kilomètre, ou 0 s'il manque la distance ou le temps
+const runPace = (r) => (num(r.km) ? Math.round(runSeconds(r) / num(r.km)) : 0);
+const two = (n) => String(n).padStart(2, '0');
+// 45:30 ou 1:05:30
+function clock(sec) {
+  const hours = Math.floor(sec / 3600), min = Math.floor(sec / 60) % 60;
+  return (hours ? `${hours}:${two(min)}` : String(min)) + ':' + two(sec % 60);
+}
 
 /* ---------- Navigation (le bouton retour d'Android marche) ---------- */
 let current = null; // séance ouverte
@@ -294,7 +318,7 @@ function showHome() {
     workouts.length
       ? h('button', { className: 'nouvelle', onclick: addWorkout }, '+ Créer une séance')
       : h('div', { className: 'bienvenue' },
-        h('p', {}, 'Crée une séance, par exemple « Push » ou « Jambes », puis ajoute tes exercices dedans.'),
+        h('p', {}, 'Crée une séance, par exemple « Push » ou « Jambes », puis ajoute tes exercices dedans. Tu peux aussi créer une course à pied.'),
         h('button', { className: 'principal', onclick: addWorkout }, 'Créer ma première séance')),
     h('nav', { className: 'bas' },
       h('button', { onclick: () => go({ v: 'calendrier' }) }, 'Calendrier'),
@@ -307,7 +331,7 @@ function showHome() {
 function choices(name, list, value, onpick) {
   return h('div', { className: 'choix', role: 'radiogroup' }, list.map(([v, label, color]) => h('label', {},
     h('input', { type: 'radio', name, value: v, checked: v === value, onchange: () => onpick(v) }),
-    h('span', { className: 'rond', style: `background:${color}` }), label)));
+    color && h('span', { className: 'rond', style: `background:${color}` }), label)));
 }
 
 function workoutFields(name, color) {
@@ -333,6 +357,13 @@ function workoutFields(name, color) {
 
 function addWorkout() {
   const f = workoutFields('', freeColor(data.workouts.filter((w) => !w.gone)));
+  const RUN_NAME = 'Course à pied';
+  let type = '';
+  const types = choices('type', [['', 'Musculation'], ['run', RUN_NAME]], type, (v) => {
+    type = v;
+    if (v && !f.name.value.trim()) f.name.value = RUN_NAME;
+    if (!v && f.name.value === RUN_NAME) f.name.value = '';
+  });
   const d = openDialog(
     h('h2', { tabIndex: -1, autofocus: true }, 'Nouvelle séance'),
     h('form', {
@@ -341,13 +372,14 @@ function addWorkout() {
         const v = f.read();
         if (!v) return;
         // Même nom qu'une séance supprimée : on la reprend, avec ses exercices et son historique.
-        let w = data.workouts.find((o) => o.gone && sameName(o.name, v.name));
+        let w = data.workouts.find((o) => o.gone && (o.type || '') === type && sameName(o.name, v.name));
         if (w) {
           delete w.gone;
           Object.assign(w, v);
           data.workouts.push(...data.workouts.splice(data.workouts.indexOf(w), 1));
         } else {
           w = { id: newId('w'), ...v, items: [] };
+          if (type) w.type = type;
           data.workouts.push(w);
         }
         save();
@@ -355,7 +387,7 @@ function addWorkout() {
         openToday(w.id);
       },
     },
-    f.nameLabel, f.colors, f.error,
+    types, f.nameLabel, f.colors, f.error,
     h('div', { className: 'actions' },
       h('button', { type: 'button', onclick: () => d.close() }, 'Annuler'),
       h('button', { type: 'submit', className: 'principal' }, 'Créer'))));
@@ -432,6 +464,7 @@ function showSession(view) {
   const s = data.sessions.find((o) => o.id === view.id)
     || sessionOn(view.w, today())
     || { id: view.id, w: view.w, date: today(), c: Date.now(), entries: {} };
+  if (workout(s.w).type === 'run' && !s.run) s.run = emptyRun();
   current = s;
   rememberScreen();
   drawSession();
@@ -452,6 +485,7 @@ function commit() {
 function drawSession() {
   const s = current;
   const w = workout(s.w);
+  const run = w.type === 'run';
   // Un exercice retiré de la liste reste visible dans les séances où il a été fait.
   const extra = Object.keys(s.entries)
     .filter((id) => entryFilled(s.entries[id]) && !w.items.some((i) => i.ex === id))
@@ -463,10 +497,10 @@ function drawSession() {
       h('h1', {}, w.name),
       h('input', { type: 'date', value: s.date, max: today(), 'aria-label': 'Date de la séance', onchange: changeDate })),
     s.date !== today() && h('p', { className: 'ancienne' }, 'Tu modifies la séance du ' + shortDate(s.date) + '.') || '',
-    ...[...w.items, ...extra].map(exerciseCard),
-    !w.items.length && !extra.length ? h('p', { className: 'vide centre' }, 'Ajoute ton premier exercice.') : '',
+    ...(run ? [runCard(s)] : [...w.items, ...extra].map(exerciseCard)),
+    !run && !w.items.length && !extra.length ? h('p', { className: 'vide centre' }, 'Ajoute ton premier exercice.') : '',
     h('div', { className: 'fin' },
-      h('button', { onclick: addExercise }, '+ Ajouter un exercice'),
+      !run && h('button', { onclick: addExercise }, '+ Ajouter un exercice'),
       h('button', { id: 'supprimer', className: 'danger', hidden: !sessionFilled(s), onclick: deleteSession }, 'Supprimer cette séance')));
 }
 
@@ -533,6 +567,59 @@ function exerciseCard(item) {
     }),
     historyTable(item.ex, s));
   return card;
+}
+
+function runCard(s) {
+  const r = s.run;
+  const list = data.sessions
+    .filter((o) => o.w === s.w && o.id !== s.id && byTime(o, s) < 0 && runFilled(o.run))
+    .sort((a, b) => byTime(b, a))
+    .slice(0, 3);
+  const last = list.length ? list[0].run.km : ''; // repère gris
+  const pace = h('p', { className: 'allure', role: 'status' });
+  const showPace = () => {
+    const p = runPace(r);
+    pace.replaceChildren(...(p
+      ? [h('strong', {}, `${Math.floor(p / 60)} min ${two(p % 60)}`), ' au kilomètre']
+      : ['Note la distance et le temps pour voir tes minutes au kilomètre.']));
+  };
+  const field = (key, label, clean, finish) => h('label', {}, label, h('input', {
+    type: 'text', inputMode: key === 'km' ? 'decimal' : 'numeric', enterKeyHint: 'next', autocomplete: 'off',
+    value: r[key], placeholder: key === 'km' ? last : '0',
+    oninput: (e) => {
+      const v = clean(e.target.value);
+      if (v !== e.target.value) e.target.value = v;
+      r[key] = v;
+      commit();
+      showPace();
+    },
+    onblur: (e) => {
+      if (!finish || finish(r[key]) === r[key]) return;
+      r[key] = finish(r[key]);
+      e.target.value = r[key];
+      commit();
+    },
+    onkeydown: (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const all = [...document.querySelectorAll('.course input')];
+      const next = all[all.indexOf(e.target) + 1];
+      if (next) next.focus(); else e.target.blur();
+    },
+  }));
+  showPace();
+  return h('section', { className: 'exo course' },
+    field('km', 'Distance (km)', cleanKg, finishKg),
+    h('div', { className: 'temps' },
+      field('h', 'Heures', cleanReps), field('m', 'Minutes', cleanReps), field('s', 'Secondes', cleanReps)),
+    pace,
+    list.length
+      ? historyColumns(list, list.map(({ run }) => [
+        [run.km ? run.km + ' km' : '–'],
+        [runSeconds(run) ? clock(runSeconds(run)) : '–'],
+        [runPace(run) ? clock(runPace(run)) + ' /km' : '–'],
+      ]))
+      : h('p', { className: 'vide' }, 'Pas encore d’historique.'));
 }
 
 function checkBox(item, s) {
@@ -645,6 +732,11 @@ function historyTable(exId, s) {
     return e.slice(0, e.findLastIndex(setFilled) + 1)
       .map((set) => (setFilled(set) ? set.filter(loadFilled).map(loadText) : ['–']));
   });
+  return historyColumns(list, columns);
+}
+
+// Jusqu'à 3 séances côte à côte, la plus récente à gauche ; toucher la date ouvre la séance
+function historyColumns(list, columns) {
   const three = [0, 1, 2];
   const lines = Math.max(...columns.map((c) => c.length));
   return h('table', { className: 'histo' },
